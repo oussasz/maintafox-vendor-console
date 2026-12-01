@@ -116,11 +116,14 @@ jobs:
       DESKTOP_CONTRACTS_REF: phase0/security-hardening
     steps:
       - uses: actions/checkout@v4
-      # The desktop repository is public: read-only checkout, no secret needed.
+      # The desktop repository is private: read-only checkout with DESKTOP_CONTRACTS_TOKEN (a
+      # fine-grained token, contents:read on maintafox-desktop only, set by the owner).
       - uses: actions/checkout@v4
         with:
           repository: oussasz/maintafox-desktop
           ref: ${{ env.DESKTOP_CONTRACTS_REF }}
+          token: ${{ secrets.DESKTOP_CONTRACTS_TOKEN || github.token }}
+          persist-credentials: false
           path: desktop
           sparse-checkout-cone-mode: false
           sparse-checkout: |
