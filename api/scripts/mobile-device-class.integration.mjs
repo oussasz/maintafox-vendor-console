@@ -416,10 +416,31 @@ try {
         app_version: "1.2.3",
         device_class: deviceClass,
       });
-    const phoneFirst = await claim2("fp-founding-phone-0001", "mobile"); // activated before any PC
-    assert.equal(phoneFirst.status, 200, phoneFirst.text);
+    // Phones join by an administrator's QR code (PR #15), so a desktop exists first; the phone's
+    // activation is then dated before the PC's, as for a phone activated first.
     const pc = await claim2("fp-founding-pc-0001", "desktop");
     assert.equal(pc.status, 200, pc.text);
+    const enrolment = await api.call("POST", "/api/v1/mobile-enrolments", pc.json.activation_token, {
+      person_sync_id: "user-founding-tech",
+      person_label: "Technicien",
+      site_sync_id: "site-founding",
+      site_label: "Usine",
+      issued_by_sync_id: "user-founding-admin",
+      issued_by_label: "Admin",
+    });
+    assert.equal(enrolment.status, 201, enrolment.text);
+    const phoneFirst = await api.call("POST", "/api/v1/mobile-enrolments/redeem", null, {
+      token: enrolment.json.token,
+      machine_fingerprint: "fp-founding-phone-0001",
+      machine_label: "Mobile (test)",
+      app_version: "1.2.3",
+      device_class: "mobile",
+      redeem_nonce: createHash("sha256").update("nonce:fp-founding-phone-0001").digest("base64url"),
+    });
+    assert.equal(phoneFirst.status, 200, phoneFirst.text);
+    await api.su(
+      "UPDATE machine_activations SET activated_at = '2000-01-01T00:00:00.000Z' WHERE machine_fingerprint = 'fp-founding-phone-0001'",
+    );
     // A push by the phone makes the server settle the founding slot.
     const payload_json = JSON.stringify({ name: "x" });
     const push = await sync("exchange", phoneFirst.json.activation_token, {
