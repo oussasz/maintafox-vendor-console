@@ -297,9 +297,11 @@ export function registerSyncRoutes(app: express.Express, ctx: ApiContext): void 
   /**
    * Whether a phone removed by its administrator (wipeOnly) may upload this object: only a file of
    * its own work. The server keeps no owner per object, so ownership is what this phone itself
-   * exchanged: a media_manifest entry it reported for exactly this key and content hash, whose
-   * media_attachments record it pushed (sync_mirror_ingress row of this device). One announced
-   * without its record is refused.
+   * exchanged: a media_manifest entry it reported for exactly this key and content hash (another
+   * device can never take that entry over), whose media_attachments record is on the server. The
+   * record is looked up in the current state (sync_entity_state, never pruned) as well as in the
+   * ingress log, because retention prunes the ingress rows of an old record: the phone's own old
+   * photo must still upload. One announced without its record is refused.
    */
   async function removedPhoneOwnsMedia(act: ActivationAuthContext, objectKey: string, contentSha256: string): Promise<boolean> {
     const row = await db.get<{ ok: number }>(
@@ -307,10 +309,17 @@ export function registerSyncRoutes(app: express.Express, ctx: ApiContext): void 
        FROM sync_media_manifest m
        WHERE m.tenant_id = $1 AND m.object_key = $2 AND m.content_sha256 = $3
          AND m.reported_by_machine_fingerprint = $4
-         AND EXISTS (
-           SELECT 1 FROM sync_mirror_ingress i
-           WHERE i.tenant_id = m.tenant_id AND i.machine_fingerprint = $4
-             AND i.entity_type = 'media_attachments' AND i.entity_sync_id = m.entity_sync_id
+         AND (
+           EXISTS (
+             SELECT 1 FROM sync_entity_state e
+             WHERE e.tenant_id = m.tenant_id
+               AND e.entity_type = 'media_attachments' AND e.entity_sync_id = m.entity_sync_id
+           )
+           OR EXISTS (
+             SELECT 1 FROM sync_mirror_ingress i
+             WHERE i.tenant_id = m.tenant_id AND i.machine_fingerprint = $4
+               AND i.entity_type = 'media_attachments' AND i.entity_sync_id = m.entity_sync_id
+           )
          )
        LIMIT 1`,
       act.tenantId,

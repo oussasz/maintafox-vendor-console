@@ -371,6 +371,15 @@ try {
     assert.equal(r.status, 403, `${label}: ${r.text}`);
     assert.equal(r.json.error, "media_not_from_this_device", label);
   }
+  // Retention pruned the ingress row of the phone's media record (old record, B4): its own photo
+  // still uploads, since the record stays in the current state.
+  await api.su(
+    "DELETE FROM sync_mirror_ingress WHERE tenant_id = $1 AND entity_type = 'media_attachments' AND entity_sync_id = 'ma-phone-1'",
+    [a.tenant.id],
+  );
+  const ownPutAfterPrune = await presignPut(tokenP1, "work_orders", "wo-1", shaPhone, keyPhone);
+  assert.equal(ownPutAfterPrune.status, 503, ownPutAfterPrune.text);
+  assert.equal(ownPutAfterPrune.json.error, "object_storage_unavailable", "own photo accepted after the ingress row was pruned");
   const getRefused = await api.call("POST", "/api/v1/sync/media/presign-get", tokenP1, { object_key: keyPhone });
   assert.equal(getRefused.status, 403, getRefused.text);
   assert.equal(getRefused.json.error, "device_wipe_required", "a removed phone downloads nothing");
