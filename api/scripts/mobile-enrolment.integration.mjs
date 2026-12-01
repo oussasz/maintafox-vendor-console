@@ -380,6 +380,16 @@ try {
   const ownPutAfterPrune = await presignPut(tokenP1, "work_orders", "wo-1", shaPhone, keyPhone);
   assert.equal(ownPutAfterPrune.status, 503, ownPutAfterPrune.text);
   assert.equal(ownPutAfterPrune.json.error, "object_storage_unavailable", "own photo accepted after the ingress row was pruned");
+  // The licence loses its phone slots (phones-to-0 cut-off) while the removed phone is still in its
+  // window: its final upload (push-only exchange and its own files) is still accepted.
+  const [{ max_mobile_devices: slotsBefore }] = await api.su("SELECT max_mobile_devices FROM license_keys WHERE tenant_id = $1", [a.tenant.id]);
+  await api.su("UPDATE license_keys SET max_mobile_devices = 0 WHERE tenant_id = $1", [a.tenant.id]);
+  const uploadAtZero = await exchange(tokenP1, v2([item("equipment", "eq-at-zero-slots", { code: "EQ-Z", name: "Pompe" })]));
+  assert.equal(uploadAtZero.status, 200, `final upload at 0 phone slots: ${uploadAtZero.text}`);
+  assert.equal(uploadAtZero.json.acknowledged_items.length, 1);
+  const putAtZero = await presignPut(tokenP1, "work_orders", "wo-1", shaPhone, keyPhone);
+  assert.equal(putAtZero.json?.error, "object_storage_unavailable", `own photo at 0 phone slots: ${putAtZero.text}`);
+  await api.su("UPDATE license_keys SET max_mobile_devices = $2 WHERE tenant_id = $1", [a.tenant.id, slotsBefore]);
   const getRefused = await api.call("POST", "/api/v1/sync/media/presign-get", tokenP1, { object_key: keyPhone });
   assert.equal(getRefused.status, 403, getRefused.text);
   assert.equal(getRefused.json.error, "device_wipe_required", "a removed phone downloads nothing");

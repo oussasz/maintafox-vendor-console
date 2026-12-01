@@ -85,10 +85,10 @@ export function createGuards(db: Database, { appendAuditRecord }: AuditAppender,
    * after an operator asked for a policy refresh: the desktop re-checks its licence, gets a new
    * token from POST /activation/policy-refresh and resumes);
    * 403 tenant_inactive | license_revoked | license_expired | activation_revoked | device_wipe_required |
- * mobile_not_licensed (a phone whose licence has no phone slots any more: the phones-to-0
- * cut-off, on every device route except the final upload of a removed phone. The phone learns it
- * from this same 403 on policy refresh and tenant status, as a desktop learns license_revoked.
- * Desktops are never affected).
+   * mobile_not_licensed (a phone whose licence has no phone slots any more: the phones-to-0
+   * cut-off, on every device route except the final upload of a removed phone. The phone learns it
+   * from this same 403 on policy refresh and tenant status, as a desktop learns license_revoked.
+   * Desktops are never affected).
    *
    * activation_revoked carries `wipe: "without_upload"` and `reason: "lost" | "upload_window_closed"`
    * only for a phone removed by its customer's administrator that may not upload
