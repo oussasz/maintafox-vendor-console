@@ -2300,6 +2300,19 @@
           ]
         }
       ]
+    },
+    {
+      "entity_type": "reliability_study_revisions",
+      "scope": "tenant",
+      "append_only": true,
+      "author_fields": [
+        {
+          "field": "validated_by_sync_id",
+          "guards": [
+            "validated_at"
+          ]
+        }
+      ]
     }
   ]
 }
