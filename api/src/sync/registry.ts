@@ -25,7 +25,7 @@ export type AuthorField = {
  * Rights the server judges as a plant-wide holder (authority.ts `holdsTenantRight`). The takeover
  * rules of authority.ts apply to the user and role administration types only.
  */
-export const AUTHORITY_RIGHTS = ["adm.users", "adm.roles", "adm.settings", "org.admin"] as const;
+export const AUTHORITY_RIGHTS = ["adm.users", "adm.roles", "adm.settings", "org.admin", "msg.manage"] as const;
 export type AuthorityRight = (typeof AUTHORITY_RIGHTS)[number];
 
 export const SYNC_ENTITY_REGISTRY_PATH = join(

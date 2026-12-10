@@ -921,6 +921,120 @@
       "append_only": true
     },
     {
+      "entity_type": "msg_group_members",
+      "scope": "tenant",
+      "append_only": false,
+      "author_fields": [
+        {
+          "field": "added_by_sync_id",
+          "guards": []
+        },
+        {
+          "field": "removed_by_sync_id",
+          "guards": [
+            "removed_at"
+          ]
+        }
+      ],
+      "authority": "msg.manage"
+    },
+    {
+      "entity_type": "msg_groups",
+      "scope": "tenant",
+      "append_only": false,
+      "author_fields": [
+        {
+          "field": "created_by_sync_id",
+          "guards": []
+        },
+        {
+          "field": "updated_by_sync_id",
+          "guards": [
+            "description",
+            "is_active",
+            "name"
+          ]
+        }
+      ],
+      "authority": "msg.manage"
+    },
+    {
+      "entity_type": "msg_message_links",
+      "scope": "tenant",
+      "append_only": true,
+      "author_fields": [
+        {
+          "field": "author_sync_id",
+          "guards": []
+        }
+      ]
+    },
+    {
+      "entity_type": "msg_messages",
+      "scope": "tenant",
+      "append_only": true,
+      "author_fields": [
+        {
+          "field": "author_sync_id",
+          "guards": [
+            "body",
+            "sent_at"
+          ]
+        }
+      ]
+    },
+    {
+      "entity_type": "msg_settings",
+      "scope": "tenant",
+      "append_only": false,
+      "author_fields": [
+        {
+          "field": "updated_by_sync_id",
+          "guards": [
+            "retention_years"
+          ]
+        }
+      ],
+      "authority": "msg.manage"
+    },
+    {
+      "entity_type": "msg_thread_participants",
+      "scope": "tenant",
+      "append_only": true,
+      "author_fields": [
+        {
+          "field": "added_by_sync_id",
+          "guards": []
+        }
+      ]
+    },
+    {
+      "entity_type": "msg_threads",
+      "scope": "tenant",
+      "append_only": true,
+      "author_fields": [
+        {
+          "field": "created_by_sync_id",
+          "guards": [
+            "category_code",
+            "is_important",
+            "subject"
+          ]
+        }
+      ]
+    },
+    {
+      "entity_type": "msg_user_marks",
+      "scope": "user",
+      "append_only": true,
+      "author_fields": [
+        {
+          "field": "user_sync_id",
+          "guards": []
+        }
+      ]
+    },
+    {
       "entity_type": "notification_acknowledgements",
       "scope": "user",
       "append_only": false,
@@ -1633,6 +1747,19 @@
         {
           "field": "actor_sync_id",
           "guards": []
+        }
+      ]
+    },
+    {
+      "entity_type": "reliability_study_revisions",
+      "scope": "tenant",
+      "append_only": true,
+      "author_fields": [
+        {
+          "field": "validated_by_sync_id",
+          "guards": [
+            "validated_at"
+          ]
         }
       ]
     },
