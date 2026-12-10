@@ -623,7 +623,8 @@ function relaxesSite(value: unknown): boolean {
  * the settings right plant-wide in the server's state, as the desktop requires when it writes the
  * rule and re-checks on arrival (settings/site.rs inbound_site_setting_check). Turning a rule off is
  * the strict side and needs no right (the desktop applies it as received). A rule kept on with the
- * same author (a publish moving it to its node's copy, checkSiteRuleMove) is not a new relaxation.
+ * same author and rule (a publish moving it to its node's copy, checkSiteRuleMove) is not a new
+ * relaxation; a row re-keyed to another rule is.
  */
 export async function checkSiteRuleRight(
   ctx: AuthorityCtx,
