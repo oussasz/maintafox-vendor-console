@@ -13,12 +13,8 @@ initI18n();
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <ThemeProvider>
-      <RouterProvider
-        router={router}
-        future={{
-          v7_startTransition: true,
-        }}
-      />
+      {/* React Router 7 wraps navigations in startTransition by default (the former v7_startTransition flag). */}
+      <RouterProvider router={router} />
     </ThemeProvider>
   </StrictMode>,
 );
