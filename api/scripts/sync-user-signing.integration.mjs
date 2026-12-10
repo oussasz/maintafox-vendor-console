@@ -662,6 +662,15 @@ async function run() {
         ]),
         ["ack", "ack"],
       );
+      // Read closed: any spelling the desktop reads as true (Rust's trim also removes U+0085) needs
+      // the right too.
+      assert.deepEqual(
+        await push(B, [
+          TECH(item("site_settings", "ss-4", 1, null, { ...rule, site_node_sync_id: "site-4", value_json: "\u0085true" })),
+          TECH(item("site_settings", "ss-4", 1, null, { ...rule, site_node_sync_id: "site-4", value_json: " true " })),
+        ]),
+        ["site_rule_right_required", "site_rule_right_required"],
+      );
 
       // A plant setting: the last modifier vouches for the value; a background write names nobody.
       const setting = { setting_key: "wo.reopen_window_days", setting_scope: "tenant", setting_value_json: "5", last_modified_by_sync_id: "u-tech" };

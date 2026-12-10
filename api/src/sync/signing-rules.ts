@@ -600,14 +600,20 @@ export async function checkSiteRuleMove(
 /** The right that may relax a per-site rule, plant-wide (desktop settings/site.rs holds_settings_right). */
 export const SITE_RULE_RIGHT = "adm.settings";
 
-/** A per-site rule value that relaxes the site (turns the rule on): JSON `true`, as the desktop reads it. */
+/**
+ * A per-site rule value that may relax the site (turn the rule on). The desktop stores it as JSON
+ * text and reads it after Rust's `str::trim` (settings/site.rs bool_of); a value that is not text
+ * is never on there (it is a conflict). Judged closed: any text that does not read as exactly
+ * `false` counts as on, so no spelling the desktop would read as `true` slips past (JavaScript's
+ * trim keeps U+0085, Rust's removes it).
+ */
 function relaxesSite(value: unknown): boolean {
   if (value === true) return true;
   if (typeof value !== "string") return false;
   try {
-    return JSON.parse(value.trim()) === true;
+    return JSON.parse(value.replace(/^[\s\u0085]+|[\s\u0085]+$/g, "")) !== false;
   } catch {
-    return false;
+    return true;
   }
 }
 
@@ -631,6 +637,7 @@ export async function checkSiteRuleRight(
     if (
       previous !== null &&
       relaxesSite(previous["value_json"]) &&
+      same(payload["setting_key"], previous["setting_key"]) &&
       same(payload["updated_by_sync_id"], previous["updated_by_sync_id"])
     ) {
       return null;
