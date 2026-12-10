@@ -613,6 +613,55 @@ async function run() {
         await push(A, [ADM(item("site_settings", "ss-1", 2, 1, { ...rule, value_json: "true", updated_by_sync_id: "u-admin" }))]),
         ["ack"],
       );
+      // Turning a site rule on relaxes four-eyes: its proven author must hold adm.settings
+      // plant-wide (u-tech holds ptw.issue only). Turning it off is the strict side.
+      assert.deepEqual(
+        await push(B, [
+          TECH(item("site_settings", "ss-3", 1, null, { ...rule, site_node_sync_id: "site-3", value_json: "true" })),
+          TECH(
+            item("site_setting_events", "sse-relax", 1, null, {
+              setting_key: "permit.self_approval",
+              site_node_sync_id: "site-3",
+              old_value_json: "false",
+              new_value_json: "true",
+              changed_by_sync_id: "u-tech",
+            }),
+          ),
+        ]),
+        ["site_rule_right_required", "site_rule_right_required"],
+        "a site rule is turned on only by a holder of the settings right",
+      );
+      assert.deepEqual(
+        await push(B, [
+          TECH(item("site_settings", "ss-1", 3, 2, { ...rule, value_json: "false" })),
+          TECH(
+            item("site_setting_events", "sse-strict", 1, null, {
+              setting_key: "permit.self_approval",
+              site_node_sync_id: "site-1",
+              old_value_json: "true",
+              new_value_json: "false",
+              changed_by_sync_id: "u-tech",
+            }),
+          ),
+        ]),
+        ["ack", "ack"],
+        "anyone signed may turn a site rule back off",
+      );
+      assert.deepEqual(
+        await push(A, [
+          ADM(
+            item("site_setting_events", "sse-admin-on", 1, null, {
+              setting_key: "permit.self_approval",
+              site_node_sync_id: "site-3",
+              old_value_json: "false",
+              new_value_json: "true",
+              changed_by_sync_id: "u-admin",
+            }),
+          ),
+          ADM(item("site_settings", "ss-3", 1, null, { ...rule, site_node_sync_id: "site-3", value_json: "true", updated_by_sync_id: "u-admin" })),
+        ]),
+        ["ack", "ack"],
+      );
 
       // A plant setting: the last modifier vouches for the value; a background write names nobody.
       const setting = { setting_key: "wo.reopen_window_days", setting_scope: "tenant", setting_value_json: "5", last_modified_by_sync_id: "u-tech" };

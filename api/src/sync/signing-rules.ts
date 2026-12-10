@@ -597,6 +597,61 @@ export async function checkSiteRuleMove(
   return typeof formerType === "string" && formerType !== "" && formerType === (await typeCode(copy)) ? null : refuse;
 }
 
+/** The right that may relax a per-site rule, plant-wide (desktop settings/site.rs holds_settings_right). */
+export const SITE_RULE_RIGHT = "adm.settings";
+
+/** A per-site rule value that relaxes the site (turns the rule on): JSON `true`, as the desktop reads it. */
+function relaxesSite(value: unknown): boolean {
+  if (value === true) return true;
+  if (typeof value !== "string") return false;
+  try {
+    return JSON.parse(value.trim()) === true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A per-site rule turned on (site_settings) or its audit record turning it on (site_setting_events)
+ * relaxes four-eyes at that site: the person it names (rule 4 has proven they signed it) must hold
+ * the settings right plant-wide in the server's state, as the desktop requires when it writes the
+ * rule and re-checks on arrival (settings/site.rs inbound_site_setting_check). Turning a rule off is
+ * the strict side and needs no right (the desktop applies it as received). A rule kept on with the
+ * same author (a publish moving it to its node's copy, checkSiteRuleMove) is not a new relaxation.
+ */
+export async function checkSiteRuleRight(
+  ctx: AuthorityCtx,
+  entityType: string,
+  payload: Payload,
+  previous: Payload | null,
+): Promise<Fail | null> {
+  let author: unknown;
+  if (entityType === "site_settings") {
+    if (!relaxesSite(payload["value_json"])) return null;
+    if (
+      previous !== null &&
+      relaxesSite(previous["value_json"]) &&
+      same(payload["updated_by_sync_id"], previous["updated_by_sync_id"])
+    ) {
+      return null;
+    }
+    author = payload["updated_by_sync_id"];
+  } else if (entityType === "site_setting_events") {
+    // A recorded event is never rewritten (checkHistoryRewrite); only its first arrival is judged.
+    if (previous !== null || !relaxesSite(payload["new_value_json"])) return null;
+    author = payload["changed_by_sync_id"];
+  } else {
+    return null;
+  }
+  if (typeof author === "string" && author !== "" && (await holdsTenantRight(ctx, author, SITE_RULE_RIGHT))) {
+    return null;
+  }
+  return fail(
+    "site_rule_right_required",
+    `${entityType}: turning a per-site rule on needs a person holding ${SITE_RULE_RIGHT} plant-wide`,
+  );
+}
+
 /** The right the desktop's permit-type save requires, plant-wide (commands/permit.rs upsert_permit_type). */
 export const PERMIT_TYPE_EDIT_RIGHT = "ptw.issue";
 
@@ -719,6 +774,8 @@ export async function judgeItem(
         const move = await checkSiteRuleMove(ctx, payload, previous, signers);
         if (move) return move;
       }
+      const siteRule = await checkSiteRuleRight(ctx, item.entity_type, payload, previous);
+      if (siteRule) return siteRule;
     }
   }
   if (item.entity_type === "permit_types") {
