@@ -110,10 +110,10 @@ jobs:
     name: Contracts drift against the desktop (IPC types, sync registry, step-up kinds)
     runs-on: ubuntu-24.04
     env:
-      # The desktop branch this console is built against: phase0/security-hardening holds the
-      # sync v2 allowlist and the IPC types the console and API use (desktop main does not have
-      # them yet). Switch to main when the desktop merges that branch.
-      DESKTOP_CONTRACTS_REF: phase0/security-hardening
+      # The desktop branch this console is built against: claude/ux-unify-1af493 is the 0.9.4
+      # release line (sync v2 allowlist, IPC types, step-up kinds). Switch to main when the
+      # desktop merges that branch.
+      DESKTOP_CONTRACTS_REF: claude/ux-unify-1af493
     steps:
       - uses: actions/checkout@v4
       # The desktop repository is private: read-only checkout with DESKTOP_CONTRACTS_TOKEN (a
