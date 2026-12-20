@@ -1429,12 +1429,85 @@
     {
       "entity_type": "pm_plan_versions",
       "scope": "tenant",
-      "append_only": false
+      "append_only": false,
+      "author_fields": [
+        {
+          "field": "changed_by_sync_id",
+          "guards": [
+            "change_reason",
+            "effective_from",
+            "effective_to",
+            "estimated_duration_hours",
+            "estimated_labor_cost",
+            "estimated_parts_cost",
+            "estimated_service_cost",
+            "planned_crew_size",
+            "required_parts_json",
+            "required_skills_json",
+            "required_tools_json",
+            "task_package_json",
+            "trigger_definition_json"
+          ]
+        },
+        {
+          "field": "created_by_sync_id",
+          "guards": []
+        },
+        {
+          "field": "delete_requested_by_sync_id",
+          "guards": []
+        },
+        {
+          "field": "published_by_sync_id",
+          "guards": [
+            "published_at",
+            "self_published"
+          ]
+        }
+      ]
     },
     {
       "entity_type": "pm_plans",
       "scope": "tenant",
-      "append_only": false
+      "append_only": false,
+      "author_fields": [
+        {
+          "field": "approved_by_sync_id",
+          "guards": [
+            "approved_at",
+            "self_approved"
+          ]
+        },
+        {
+          "field": "changed_by_sync_id",
+          "guards": [
+            "assigned_team_sync_id",
+            "criticality_value_sync_id",
+            "current_version_sync_id",
+            "description",
+            "is_active",
+            "lifecycle_status",
+            "requires_permit",
+            "requires_shutdown",
+            "strategy_type",
+            "title"
+          ]
+        },
+        {
+          "field": "created_by_sync_id",
+          "guards": []
+        },
+        {
+          "field": "delete_requested_by_sync_id",
+          "guards": []
+        },
+        {
+          "field": "proposed_by_sync_id",
+          "guards": [
+            "proposed_at"
+          ]
+        }
+      ]
     },
     {
       "entity_type": "pm_trigger_events",
