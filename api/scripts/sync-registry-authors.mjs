@@ -1,7 +1,8 @@
 /**
- * Rule 4 for PM plans and their versions, without a database (desktop migration 308): the server
- * allowlist names the same author fields as the desktop registry export, and a pushed change that
- * claims someone who did not sign it as creator, proposer, approver, modifier or publisher is refused.
+ * Rule 4 for PM plans and their versions (desktop migration 308) and for work-order lines and the
+ * root cause (migration 309), without a database: the server allowlist names the same author fields
+ * as the desktop registry export, and a pushed change that claims someone who did not sign it as
+ * creator, proposer, approver, modifier or publisher is refused.
  *
  *   pnpm run build && node scripts/sync-registry-authors.mjs
  */
@@ -111,4 +112,45 @@ assert.equal(
   "publish naming someone who did not sign",
 );
 
-console.log("sync-registry-authors: PM plan and version author fields judged (rule 4)");
+// Work-order lines and the root cause (desktop migration 309).
+for (const type of [
+  "work_order_parts",
+  "work_order_tools",
+  "work_order_downtime_segments",
+  "work_order_interveners",
+  "work_order_failure_details",
+]) {
+  assert.deepEqual(Object.keys(fieldsOf(type)), ["changed_by_sync_id"], `${type}: author field`);
+  assert.ok(fieldsOf(type).changed_by_sync_id.length > 0, `${type}: guards`);
+}
+assert.ok(fieldsOf("work_order_parts").changed_by_sync_id.includes("quantity_planned"));
+assert.deepEqual(fieldsOf("work_orders").rca_changed_by_sync_id, ["root_cause_summary", "corrective_action_summary"]);
+
+const part = {
+  article_ref: "BEARING-6205",
+  quantity_planned: 2,
+  notes: null,
+  is_required: 1,
+  changed_by_sync_id: "u-planner",
+};
+assert.equal(code(checkAuthors(registry, "work_order_parts", part, null, signers("u-planner"))), "ok", "signed part line");
+assert.equal(
+  code(checkAuthors(registry, "work_order_parts", part, null, signers("u-tech"))),
+  "author_not_signer",
+  "part line naming someone who did not sign",
+);
+assert.equal(
+  code(
+    checkAuthors(
+      registry,
+      "work_order_parts",
+      { ...part, quantity_planned: 9, changed_by_sync_id: "u-planner" },
+      part,
+      signers("u-tech"),
+    ),
+  ),
+  "author_not_signer",
+  "quantity changed under another person's name",
+);
+
+console.log("sync-registry-authors: PM and work-order line author fields judged (rule 4)");

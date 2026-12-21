@@ -2347,7 +2347,18 @@
     {
       "entity_type": "work_order_downtime_segments",
       "scope": "tenant",
-      "append_only": false
+      "append_only": false,
+      "author_fields": [
+        {
+          "field": "changed_by_sync_id",
+          "guards": [
+            "classification_code",
+            "comment",
+            "downtime_type",
+            "started_at"
+          ]
+        }
+      ]
     },
     {
       "entity_type": "work_order_execution_events",
@@ -2363,17 +2374,66 @@
     {
       "entity_type": "work_order_failure_details",
       "scope": "tenant",
-      "append_only": false
+      "append_only": false,
+      "author_fields": [
+        {
+          "field": "changed_by_sync_id",
+          "guards": [
+            "cause_not_determined",
+            "detection_method_sync_id",
+            "failure_cause_sync_id",
+            "failure_effect_sync_id",
+            "failure_mechanism_sync_id",
+            "failure_mode_sync_id",
+            "is_permanent_repair",
+            "is_temporary_repair",
+            "notes",
+            "symptom_sync_id"
+          ]
+        }
+      ]
     },
     {
       "entity_type": "work_order_interveners",
       "scope": "tenant",
-      "append_only": false
+      "append_only": false,
+      "author_fields": [
+        {
+          "field": "changed_by_sync_id",
+          "guards": [
+            "ended_at",
+            "hourly_rate",
+            "hours_worked",
+            "intervener_sync_id",
+            "is_overtime",
+            "notes",
+            "personnel_sync_id",
+            "skill_sync_id",
+            "started_at"
+          ]
+        }
+      ]
     },
     {
       "entity_type": "work_order_parts",
       "scope": "tenant",
-      "append_only": false
+      "append_only": false,
+      "author_fields": [
+        {
+          "field": "changed_by_sync_id",
+          "guards": [
+            "article_ref",
+            "article_sync_id",
+            "handed_to_personnel_sync_id",
+            "is_required",
+            "not_used_comment",
+            "not_used_reason_sync_id",
+            "notes",
+            "origin",
+            "quantity_planned"
+          ]
+        }
+      ]
     },
     {
       "entity_type": "work_order_statuses",
@@ -2397,7 +2457,19 @@
     {
       "entity_type": "work_order_tools",
       "scope": "tenant",
-      "append_only": false
+      "append_only": false,
+      "author_fields": [
+        {
+          "field": "changed_by_sync_id",
+          "guards": [
+            "notes",
+            "origin",
+            "tool_code",
+            "tool_label",
+            "usage_status"
+          ]
+        }
+      ]
     },
     {
       "entity_type": "work_order_types",
@@ -2439,6 +2511,13 @@
           "field": "planning_approved_by_sync_id",
           "guards": [
             "planning_approved_at"
+          ]
+        },
+        {
+          "field": "rca_changed_by_sync_id",
+          "guards": [
+            "corrective_action_summary",
+            "root_cause_summary"
           ]
         },
         {
