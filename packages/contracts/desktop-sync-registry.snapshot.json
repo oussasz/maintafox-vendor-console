@@ -1429,12 +1429,85 @@
     {
       "entity_type": "pm_plan_versions",
       "scope": "tenant",
-      "append_only": false
+      "append_only": false,
+      "author_fields": [
+        {
+          "field": "changed_by_sync_id",
+          "guards": [
+            "change_reason",
+            "effective_from",
+            "effective_to",
+            "estimated_duration_hours",
+            "estimated_labor_cost",
+            "estimated_parts_cost",
+            "estimated_service_cost",
+            "planned_crew_size",
+            "required_parts_json",
+            "required_skills_json",
+            "required_tools_json",
+            "task_package_json",
+            "trigger_definition_json"
+          ]
+        },
+        {
+          "field": "created_by_sync_id",
+          "guards": []
+        },
+        {
+          "field": "delete_requested_by_sync_id",
+          "guards": []
+        },
+        {
+          "field": "published_by_sync_id",
+          "guards": [
+            "published_at",
+            "self_published"
+          ]
+        }
+      ]
     },
     {
       "entity_type": "pm_plans",
       "scope": "tenant",
-      "append_only": false
+      "append_only": false,
+      "author_fields": [
+        {
+          "field": "approved_by_sync_id",
+          "guards": [
+            "approved_at",
+            "self_approved"
+          ]
+        },
+        {
+          "field": "changed_by_sync_id",
+          "guards": [
+            "assigned_team_sync_id",
+            "criticality_value_sync_id",
+            "current_version_sync_id",
+            "description",
+            "is_active",
+            "lifecycle_status",
+            "requires_permit",
+            "requires_shutdown",
+            "strategy_type",
+            "title"
+          ]
+        },
+        {
+          "field": "created_by_sync_id",
+          "guards": []
+        },
+        {
+          "field": "delete_requested_by_sync_id",
+          "guards": []
+        },
+        {
+          "field": "proposed_by_sync_id",
+          "guards": [
+            "proposed_at"
+          ]
+        }
+      ]
     },
     {
       "entity_type": "pm_trigger_events",
@@ -2274,7 +2347,18 @@
     {
       "entity_type": "work_order_downtime_segments",
       "scope": "tenant",
-      "append_only": false
+      "append_only": false,
+      "author_fields": [
+        {
+          "field": "changed_by_sync_id",
+          "guards": [
+            "classification_code",
+            "comment",
+            "downtime_type",
+            "started_at"
+          ]
+        }
+      ]
     },
     {
       "entity_type": "work_order_execution_events",
@@ -2290,17 +2374,66 @@
     {
       "entity_type": "work_order_failure_details",
       "scope": "tenant",
-      "append_only": false
+      "append_only": false,
+      "author_fields": [
+        {
+          "field": "changed_by_sync_id",
+          "guards": [
+            "cause_not_determined",
+            "detection_method_sync_id",
+            "failure_cause_sync_id",
+            "failure_effect_sync_id",
+            "failure_mechanism_sync_id",
+            "failure_mode_sync_id",
+            "is_permanent_repair",
+            "is_temporary_repair",
+            "notes",
+            "symptom_sync_id"
+          ]
+        }
+      ]
     },
     {
       "entity_type": "work_order_interveners",
       "scope": "tenant",
-      "append_only": false
+      "append_only": false,
+      "author_fields": [
+        {
+          "field": "changed_by_sync_id",
+          "guards": [
+            "ended_at",
+            "hourly_rate",
+            "hours_worked",
+            "intervener_sync_id",
+            "is_overtime",
+            "notes",
+            "personnel_sync_id",
+            "skill_sync_id",
+            "started_at"
+          ]
+        }
+      ]
     },
     {
       "entity_type": "work_order_parts",
       "scope": "tenant",
-      "append_only": false
+      "append_only": false,
+      "author_fields": [
+        {
+          "field": "changed_by_sync_id",
+          "guards": [
+            "article_ref",
+            "article_sync_id",
+            "handed_to_personnel_sync_id",
+            "is_required",
+            "not_used_comment",
+            "not_used_reason_sync_id",
+            "notes",
+            "origin",
+            "quantity_planned"
+          ]
+        }
+      ]
     },
     {
       "entity_type": "work_order_statuses",
@@ -2324,7 +2457,19 @@
     {
       "entity_type": "work_order_tools",
       "scope": "tenant",
-      "append_only": false
+      "append_only": false,
+      "author_fields": [
+        {
+          "field": "changed_by_sync_id",
+          "guards": [
+            "notes",
+            "origin",
+            "tool_code",
+            "tool_label",
+            "usage_status"
+          ]
+        }
+      ]
     },
     {
       "entity_type": "work_order_types",
@@ -2366,6 +2511,13 @@
           "field": "planning_approved_by_sync_id",
           "guards": [
             "planning_approved_at"
+          ]
+        },
+        {
+          "field": "rca_changed_by_sync_id",
+          "guards": [
+            "corrective_action_summary",
+            "root_cause_summary"
           ]
         },
         {
