@@ -58,6 +58,65 @@ rollout_cohort_governance; DROP FUNCTION mfx_rollout_governance(text, text); ALT
 machine_activations DROP COLUMN policy_refresh_requested_at; ALTER TABLE tenants DROP COLUMN
 suspended_at, DROP COLUMN suspended_reason;`).
 
+## Phones: token renewal (migration 023)
+
+A device token lasts 30 days from its issue. A phone has no licence key to claim again with, so it
+renews its token with `POST /api/v1/activation/policy-refresh`, body
+`{"device_class": "mobile", "app_version": "<running version>"}` (without `device_class` it is
+refused, `409 device_class_mismatch`). The answer's `activation_token` is new when the presented one
+is 7 days old or more, or when an operator asked for a refresh; otherwise it is the same token.
+
+- **Lost answer.** The replaced token stays accepted until the phone first uses the new one, only to
+  call policy refresh again (it gets the same new token, never another) and, once the phone is
+  removed, for what a removed phone may still do (final upload, wipe confirmation). Everything else
+  answers `401 token_superseded`, and so does the replaced token once the new one was used.
+- The replaced token never outlives its own 30 days, and every check on the machine, licence and
+  customer applies to it. After 30 days without a renewal: `401 invalid_token` on every route
+  (**A phone past its 30 days**, below).
+- **Trace.** A renewal is logged with the request's address (`activation_token_rotated`). A token
+  given again is also in the audit ledger (`activation_token_reissued`; its payload, activation and
+  request address, is kept there as a hash, the address in clear in the API log line of that name).
+  One entry after a lost answer is normal; an address the phone does not use is not.
+- **The app must** store the new token durably before using it, then use it at once (its first
+  request ends the overlap), and on any 401 from sync call policy refresh before concluding anything.
+- Desktops are unchanged: their replaced token stops working at once.
+
+**Stolen token: residual risk.** The token alone authenticates the phone. Someone who copied it before
+a renewal can call policy refresh too, before the phone uses the new token, and receive the same new
+token: both then work and the phone notices nothing.
+
+- **Containment: remove the phone (from the customer's desktop), then enrol it again.** The removal
+  stops every read at once, and enrolling again gives the phone a token the thief does not have.
+  After a normal removal the stolen token can still push changes and confirm the wipe, until the
+  wipe is confirmed or for 168 hours; removing the phone as **lost** refuses the token everywhere at
+  once, but the phone's unsent work is lost.
+- An operator's **Policy refresh is not containment**: whoever holds the token can make that refresh
+  and gets the new token.
+
+**A phone past its 30 days** (its token answers `401 invalid_token`). The server knows a phone by its
+app installation. For the same installation:
+
+1. While the phone is active, an enrolment answers `409 already_enrolled`: the administrator removes
+   it first (its slot is free at once).
+2. After a normal removal, or the removal of a disabled person's phones, an enrolment answers
+   `409 wipe_pending` for 168 hours: the expired token cannot confirm the wipe.
+3. Only a phone removed as **lost** can be enrolled again at once. This is chosen when removing it:
+   reporting it lost after a normal removal changes nothing. (The vendor's **Slot release**, on a phone
+   not removed yet, has the same effect.)
+4. Work the phone had not sent can no longer be uploaded with that token, removed or not.
+
+An app whose data was cleared, or that was reinstalled, is a new phone for the server (new installation
+identity): steps 2 and 3 do not hold it back, it only needs a free phone slot, which removing the old
+one gives. Its unsent work is erased with the app's data.
+
+Test: `api/scripts/mobile-token-renewal.integration.mjs` (in `test:all`).
+
+**Deploy:** migration `023_device_token_overlap.sql` runs at API start (one nullable column on
+`machine_activations`); nothing new in the environment; server before the app version that renews.
+**Rollback:** `DELETE FROM schema_migrations WHERE version = 23`, then start the previous image (it
+ignores the column; a phone waiting to retry a lost answer is then `token_superseded`). Before
+deploying again: `ALTER TABLE machine_activations DROP COLUMN previous_token_sha256;`.
+
 ## Forced-update floor and the PC's version (licence review R4-S2)
 
 - **Floor format.** The minimum app version (tenant override or cohort baseline) must be

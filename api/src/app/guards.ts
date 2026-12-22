@@ -75,12 +75,37 @@ export function createGuards(db: Database, { appendAuditRecord }: AuditAppender,
     "/api/v1/mobile-device/wipe-confirmed",
   ]);
 
+  const POLICY_REFRESH_PATH = "/api/v1/activation/policy-refresh";
+
+  /**
+   * Whether a phone's immediately previous token is accepted for this request (migration 023). A
+   * policy refresh replaces an ageing token; when that answer is lost on mobile data the phone still
+   * holds the replaced one, and it has no licence key to claim again with. Until the new token is
+   * first used, the replaced one may:
+   * - call the policy refresh, which answers with the token already issued (it never issues another);
+   * - be told that the phone was removed and, while its upload window is open, do what the current
+   *   token of a removed phone may do (WIPE_ONLY_PATHS).
+   * Everything else answers token_superseded. The token's own expiry (30 days from its issue) still
+   * applies, and so does every check below on the machine, its licence and its tenant. Never for a
+   * desktop, nor after a claim, an enrolment or a rebind: those clear the stored hash.
+   */
+  function previousTokenAccepted(
+    row: { device_class: DeviceClass; previous_token_sha256: string | null; revoked_at: string | null },
+    token: string,
+    req: express.Request,
+  ): boolean {
+    if (row.device_class !== "mobile" || !row.previous_token_sha256) return false;
+    if (row.previous_token_sha256 !== sha256Hex(token)) return false;
+    return row.revoked_at !== null || (req.method === "POST" && req.path.toLowerCase() === POLICY_REFRESH_PATH);
+  }
+
   /** `last_seen_at` is written at most this often per device (the sync heartbeat runs every ~15 s). */
   const LAST_SEEN_TOUCH_INTERVAL_MS = 60_000;
 
   /**
    * Device requests are accepted only while the token is the one most recently issued to this
-   * machine and the machine, its licence and its tenant are all still valid. Denials:
+   * machine (or, for a phone whose renewal answer may be lost, the one before:
+   * previousTokenAccepted) and the machine, its licence and its tenant are all still valid. Denials:
    * 401 missing_token | invalid_token | token_superseded | policy_refresh_required (sync routes only,
    * after an operator asked for a policy refresh: the desktop re-checks its licence, gets a new
    * token from POST /activation/policy-refresh and resumes);
@@ -111,7 +136,7 @@ export function createGuards(db: Database, { appendAuditRecord }: AuditAppender,
     }
     // The token is verified: from here on only this tenant's rows are visible.
     const scope = tenantScope(claims.tenantId);
-    const row = await db.runInScope(scope, () => db.get(`SELECT a.id, a.revoked_at, a.activation_token, a.last_seen_at,
+    const row = await db.runInScope(scope, () => db.get(`SELECT a.id, a.revoked_at, a.activation_token, a.previous_token_sha256, a.last_seen_at,
                 a.policy_refresh_requested_at, a.device_class, a.revocation_kind, a.wiped_at, a.revoke_reason,
                 l.revoked_at AS license_revoked_at, l.expires_at AS license_expires_at,
                 l.max_mobile_devices AS license_max_mobile_devices,
@@ -124,6 +149,7 @@ export function createGuards(db: Database, { appendAuditRecord }: AuditAppender,
           id: string;
           revoked_at: string | null;
           activation_token: string;
+          previous_token_sha256: string | null;
           last_seen_at: string;
           policy_refresh_requested_at: string | null;
           device_class: DeviceClass;
@@ -152,7 +178,19 @@ export function createGuards(db: Database, { appendAuditRecord }: AuditAppender,
       deny(403, "activation_revoked");
       return;
     }
-    if (row.activation_token !== token) {
+    if (row.activation_token === token) {
+      // The phone holds its new token: the one before stops working now, whatever this request's
+      // outcome. Compared again in the UPDATE: a renewal running at the same time keeps its own overlap.
+      if (row.previous_token_sha256) {
+        await db.runInScope(scope, () =>
+          db.run(
+            "UPDATE machine_activations SET previous_token_sha256 = NULL WHERE id = ? AND activation_token = ?",
+            row.id,
+            token,
+          ),
+        );
+      }
+    } else if (!previousTokenAccepted(row, token, req)) {
       deny(401, "token_superseded");
       return;
     }

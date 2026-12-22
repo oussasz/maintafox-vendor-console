@@ -454,8 +454,8 @@ export function registerActivationRoutes(app: express.Express, ctx: ApiContext):
         // in activationAuthMiddleware matches the token's license_id.
         await db.run(
           `UPDATE machine_activations
-           SET license_id = ?, machine_label = ?, app_version = ?, activation_token = ?, last_seen_at = ?,
-               revoked_at = NULL, revocation_kind = NULL
+           SET license_id = ?, machine_label = ?, app_version = ?, activation_token = ?, previous_token_sha256 = NULL,
+               last_seen_at = ?, revoked_at = NULL, revocation_kind = NULL
            WHERE id = ?`,
           validated.lic.id,
           input.machine_label ?? null,
@@ -693,8 +693,8 @@ export function registerActivationRoutes(app: express.Express, ctx: ApiContext):
           // device_class_mismatch); the binding and the wipe state start afresh.
           await db.run(
             `UPDATE machine_activations
-             SET license_id = ?, machine_label = ?, app_version = ?, activation_token = ?, last_seen_at = ?,
-                 revoked_at = NULL, revocation_kind = NULL, revoked_by_label = NULL, revoked_by_sync_id = NULL,
+             SET license_id = ?, machine_label = ?, app_version = ?, activation_token = ?, previous_token_sha256 = NULL,
+                 last_seen_at = ?, revoked_at = NULL, revocation_kind = NULL, revoked_by_label = NULL, revoked_by_sync_id = NULL,
                  revoke_reason = NULL,
                  wiped_at = NULL, policy_refresh_requested_at = NULL,
                  enrolment_id = ?, person_sync_id = ?, person_label = ?, site_sync_id = ?, site_label = ?,
@@ -870,38 +870,101 @@ export function registerActivationRoutes(app: express.Express, ctx: ApiContext):
       bumpLineage: true,
     });
     // Rotate an ageing device token, or any token after an operator asked for a policy refresh (the
-    // desktop resumes sync only when its token changes): the new one is stored, so the old one stops
-    // working at once (activationAuthMiddleware compares against the stored token).
-    let activationToken = activation.token;
+    // desktop resumes sync only when its token changes). The new one is stored, so a desktop's old one
+    // stops working at once (activationAuthMiddleware compares against the stored token). A phone's
+    // old one is kept as its previous token until the new one is used (migration 023): if this answer
+    // is lost, the phone calls again with the old one and gets the same new token. The row is locked
+    // for a phone, so a delayed first request and its retry cannot issue two tokens, one of them dead.
     const tokenAgeSeconds = Math.floor(Date.now() / 1000) - activation.tokenIssuedAt;
-    const refreshRequested = await db.get<{ policy_refresh_requested_at: string | null }>(
-      `SELECT policy_refresh_requested_at FROM machine_activations
-       WHERE tenant_id = ? AND license_id = ? AND machine_fingerprint = ?`,
-      activation.tenantId,
-      activation.licenseId,
-      activation.machineFingerprint,
-    );
-    if (tokenAgeSeconds >= DEVICE_TOKEN_ROTATE_AFTER_SECONDS || refreshRequested?.policy_refresh_requested_at) {
-      activationToken = signDeviceActivationToken(JWT_SECRET, {
+    const isPhone = activation.deviceClass === "mobile";
+    const renewal = await db.tx(async (): Promise<
+      | { ok: true; token: string; event: "rotated" | "reissued" | null; operatorRequested: boolean; activationId: string | null }
+      | { ok: false }
+    > => {
+      const stored = await db.get<{
+        id: string;
+        activation_token: string;
+        previous_token_sha256: string | null;
+        policy_refresh_requested_at: string | null;
+      }>(
+        `SELECT id, activation_token, previous_token_sha256, policy_refresh_requested_at FROM machine_activations
+         WHERE tenant_id = ? AND license_id = ? AND machine_fingerprint = ?${isPhone ? " FOR UPDATE" : ""}`,
+        activation.tenantId,
+        activation.licenseId,
+        activation.machineFingerprint,
+      );
+      const operatorRequested = Boolean(stored?.policy_refresh_requested_at);
+      const activationId = stored?.id ?? null;
+      if (isPhone && stored?.activation_token !== activation.token) {
+        // Replaced already: by this phone's own renewal (answer lost, or a concurrent retry), or by
+        // something that ended the overlap since the guard read the row (new token used, enrolment).
+        if (!stored || stored.previous_token_sha256 !== sha256Hex(activation.token)) return { ok: false };
+        await db.run(
+          `UPDATE machine_activations SET policy_refresh_requested_at = NULL
+           WHERE tenant_id = ? AND license_id = ? AND machine_fingerprint = ?`,
+          activation.tenantId,
+          activation.licenseId,
+          activation.machineFingerprint,
+        );
+        return { ok: true, token: stored.activation_token, event: "reissued", operatorRequested, activationId };
+      }
+      if (tokenAgeSeconds < DEVICE_TOKEN_ROTATE_AFTER_SECONDS && !operatorRequested) {
+        return { ok: true, token: activation.token, event: null, operatorRequested, activationId };
+      }
+      const token = signDeviceActivationToken(JWT_SECRET, {
         tenantId: activation.tenantId,
         licenseId: activation.licenseId,
         machineFingerprint: activation.machineFingerprint,
       });
-      await db.run(`UPDATE machine_activations SET activation_token = ?, policy_refresh_requested_at = NULL
-         WHERE tenant_id = ? AND license_id = ? AND machine_fingerprint = ?`, activationToken, activation.tenantId, activation.licenseId, activation.machineFingerprint);
-      structuredLog("activation_token_rotated", {
+      await db.run(
+        `UPDATE machine_activations
+         SET activation_token = ?, previous_token_sha256 = ?, policy_refresh_requested_at = NULL
+         WHERE tenant_id = ? AND license_id = ? AND machine_fingerprint = ?`,
+        token,
+        isPhone ? sha256Hex(activation.token) : null,
+        activation.tenantId,
+        activation.licenseId,
+        activation.machineFingerprint,
+      );
+      return { ok: true, token, event: "rotated", operatorRequested, activationId };
+    });
+    if (!renewal.ok) {
+      structuredLog("activation_policy_refresh_failed", {
+        reason: "token_superseded",
+        status: 401,
+        tenant_id: activation.tenantId,
+        machine_fingerprint: activation.machineFingerprint,
+      });
+      res.status(401).json({ error: "token_superseded" });
+      return;
+    }
+    if (renewal.event) {
+      structuredLog(renewal.event === "rotated" ? "activation_token_rotated" : "activation_token_reissued", {
         tenant_id: activation.tenantId,
         license_id: activation.licenseId,
         machine_fingerprint: activation.machineFingerprint,
         previous_token_age_seconds: tokenAgeSeconds,
-        operator_requested: Boolean(refreshRequested?.policy_refresh_requested_at),
+        operator_requested: renewal.operatorRequested,
+        request_ip: req.ip ?? null,
+      });
+    }
+    // A token given a second time: normally the phone's own retry, possibly someone else holding the
+    // replaced token. In the ledger with the request's address, like a replayed enrolment.
+    if (renewal.event === "reissued") {
+      await appendEnrolmentAudit(db, appendAuditRecord, {
+        action_code: "activation_token_reissued",
+        actor: `device:${activation.machineFingerprint}`,
+        tenantId: activation.tenantId,
+        licenseId: activation.licenseId,
+        machineFingerprint: activation.machineFingerprint,
+        payload: { activation_id: renewal.activationId, request_ip: req.ip ?? null },
       });
     }
     res.json({
       ...summary,
       activated_device_count: await countActiveActivations(licRow.id, activation.deviceClass),
       // Always present: the desktop stores it as its bearer token (rotated when ageing).
-      activation_token: activationToken,
+      activation_token: renewal.token,
     });
   });
 

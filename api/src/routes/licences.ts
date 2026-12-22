@@ -486,7 +486,7 @@ export function registerLicencesRoutes(app: express.Express, ctx: ApiContext): v
       // device is refused; the new device's claim replaces it with its own token.
       await db.run(
         `UPDATE machine_activations
-         SET machine_fingerprint = ?, activation_token = ?, policy_refresh_requested_at = NULL
+         SET machine_fingerprint = ?, activation_token = ?, previous_token_sha256 = NULL, policy_refresh_requested_at = NULL
          WHERE id = ?`,
         target,
         `rebound:${guard.auditRecordId}`,
