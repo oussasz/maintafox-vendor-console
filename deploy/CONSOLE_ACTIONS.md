@@ -58,6 +58,32 @@ rollout_cohort_governance; DROP FUNCTION mfx_rollout_governance(text, text); ALT
 machine_activations DROP COLUMN policy_refresh_requested_at; ALTER TABLE tenants DROP COLUMN
 suspended_at, DROP COLUMN suspended_reason;`).
 
+## Phones: token renewal (migration 023)
+
+A device token lasts 30 days from its issue. A phone has no licence key to claim again with, so it
+renews its token with `POST /api/v1/activation/policy-refresh`, body
+`{"device_class": "mobile", "app_version": "<running version>"}` (without `device_class` it is
+refused, `409 device_class_mismatch`). The answer's `activation_token` is new when the presented one
+is 7 days old or more, or when an operator asked for a refresh; otherwise it is the same token.
+
+- **Lost answer.** The replaced token stays accepted until the phone first uses the new one, only to
+  call policy refresh again (it gets the same new token, never another) and, once the phone is
+  removed, for what a removed phone may still do (final upload, wipe confirmation). Everything else
+  answers `401 token_superseded`, and so does the replaced token once the new one was used.
+- The replaced token never outlives its own 30 days, and every check on the machine, licence and
+  customer applies to it. After 30 days without a renewal: `401 invalid_token`, new enrolment.
+- **The app must** store the new token durably before using it, then use it at once (its first
+  request ends the overlap), and on any 401 from sync call policy refresh before concluding anything.
+- Desktops are unchanged: their replaced token stops working at once.
+
+Test: `api/scripts/mobile-token-renewal.integration.mjs` (in `test:all`).
+
+**Deploy:** migration `023_device_token_overlap.sql` runs at API start (one nullable column on
+`machine_activations`); nothing new in the environment; server before the app version that renews.
+**Rollback:** `DELETE FROM schema_migrations WHERE version = 23`, then start the previous image (it
+ignores the column; a phone waiting to retry a lost answer is then `token_superseded`). Before
+deploying again: `ALTER TABLE machine_activations DROP COLUMN previous_token_sha256;`.
+
 ## Forced-update floor and the PC's version (licence review R4-S2)
 
 - **Floor format.** The minimum app version (tenant override or cohort baseline) must be

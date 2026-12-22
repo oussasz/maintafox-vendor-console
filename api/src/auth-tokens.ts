@@ -42,7 +42,10 @@ export type DeviceActivationClaims = {
 /** Verified device token claims plus its issue time (seconds since epoch, from `iat`). */
 export type VerifiedDeviceActivationClaims = DeviceActivationClaims & { issuedAt: number };
 
-/** A device token older than this is replaced (and the old one invalidated) on policy refresh. */
+/**
+ * A device token older than this is replaced on policy refresh. A desktop's old one stops working at
+ * once; a phone's when it first uses the new one (app/guards.ts previousTokenAccepted).
+ */
 export const DEVICE_TOKEN_ROTATE_AFTER_SECONDS = 7 * 24 * 3600;
 
 export type StepUpClaims = { userId: number; sessionId: string; actionKind: string; jti: string };

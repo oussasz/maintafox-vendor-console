@@ -167,7 +167,7 @@ export type ActivationAuthContext = {
   machineFingerprint: string;
   /** Class the device was activated with (machine_activations.device_class, migration 019). */
   deviceClass: DeviceClass;
-  /** Raw bearer token (echoed by policy-refresh for desktop claim schema). */
+  /** Raw bearer token (echoed by policy-refresh for desktop claim schema); a phone's may be its previous one. */
   token: string;
   /** Token issue time, seconds since epoch. */
   tokenIssuedAt: number;
