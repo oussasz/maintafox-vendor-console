@@ -3,12 +3,15 @@
  * token with the policy refresh; an answer lost on mobile data never locks it out:
  * - the replaced token gets the same new token again until the new one is first used, and nothing
  *   else (no sync, no tenant status); once the new one is used it is refused (token_superseded);
- * - a delayed first request and its retry agree on one token;
+ * - a token given again is in the audit ledger with the request's address, the address is in the log;
+ * - a delayed first request and its retry agree on one token, and a request authenticated with a token
+ *   just before its renewal does not end the overlap of that renewal;
  * - another phone, a token two renewals old, a removed, lost, vendor-revoked, suspended or expired
  *   phone gains nothing from the overlap; a removed phone keeps its final upload and wipe
  *   confirmation with the replaced token;
  * - an operator's policy refresh and a lifted suspension are cleared by one refresh;
- * - a token past its 30 days is refused, replaced or not;
+ * - a token past its 30 days is refused, replaced or not, and what enrolling that phone again takes
+ *   (deploy/CONSOLE_ACTIONS.md);
  * - a desktop's replaced token still stops working at once.
  */
 import assert from "node:assert/strict";
@@ -48,21 +51,24 @@ try {
       issued_by_sync_id: "user-admin",
       issued_by_label: "Admin",
     });
-  const redeem = async (n, fingerprint) => {
+  const tryRedeem = async (n, fingerprint) => {
     const enrolment = await issue(n);
     assert.equal(enrolment.status, 201, enrolment.text);
-    const r = await api.call("POST", "/api/v1/mobile-enrolments/redeem", null, {
+    return api.call("POST", "/api/v1/mobile-enrolments/redeem", null, {
       token: enrolment.json.token,
       machine_fingerprint: fingerprint,
       app_version: "1.2.3",
       device_class: "mobile",
       redeem_nonce: createHash("sha256").update(randomUUID()).digest("base64url"),
     });
+  };
+  const redeem = async (n, fingerprint) => {
+    const r = await tryRedeem(n, fingerprint);
     assert.equal(r.status, 200, r.text);
     return r.json.activation_token;
   };
-  const refresh = (token, deviceClass = "mobile") =>
-    api.call("POST", "/api/v1/activation/policy-refresh", token, { device_class: deviceClass, app_version: "1.2.3" });
+  const refresh = (token, deviceClass = "mobile", headers = {}) =>
+    api.call("POST", "/api/v1/activation/policy-refresh", token, { device_class: deviceClass, app_version: "1.2.3" }, headers);
   const sync = (token, outbox = []) =>
     api.call("POST", "/api/v1/sync/exchange", token, {
       protocol_version: "v2",
@@ -148,6 +154,41 @@ try {
     assert.equal((await refresh(fresh)).status, 200, "a refused reuse does not disturb the phone");
   }
 
+  // ── A token given again is audited with the request's address; a renewal only logs it ──────────
+  {
+    const { fp, old } = await agedPhone();
+    const audits = () =>
+      api.su(
+        "SELECT actor_id, action_category, scope_tenant_id, payload_canonical_sha256 FROM audit_records WHERE action_code = 'activation_token_reissued' AND actor_id = $1 ORDER BY sequence",
+        [`device:${fp}`],
+      );
+    const logged = (event) =>
+      api
+        .output()
+        .split("\n")
+        .filter((l) => l.includes(`"event":"${event}"`) && l.includes(`"${fp}"`))
+        .map((l) => JSON.parse(l).request_ip);
+    assert.equal((await refresh(old, "mobile", { "X-Forwarded-For": "203.0.113.9" })).status, 200);
+    assert.deepEqual(await audits(), [], "a first renewal is not a second issue");
+    const again = await refresh(old, "mobile", { "X-Forwarded-For": "198.51.100.4" });
+    assert.equal(again.status, 200, again.text);
+    assert.deepEqual(await audits(), [
+      {
+        actor_id: `device:${fp}`,
+        action_category: "entitlement",
+        scope_tenant_id: tenant.id,
+        payload_canonical_sha256: createHash("sha256")
+          .update(JSON.stringify({ activation_id: (await row(fp)).id, request_ip: "198.51.100.4" }))
+          .digest("hex"),
+      },
+    ]);
+    assert.deepEqual(logged("activation_token_rotated"), ["203.0.113.9"]);
+    assert.deepEqual(logged("activation_token_reissued"), ["198.51.100.4"]);
+    assert.equal((await sync(again.json.activation_token)).status, 200);
+    refused(await refresh(old), 401, "token_superseded", "after the new token was used");
+    assert.equal((await audits()).length, 1, "a refused reuse is not audited as a reissue");
+  }
+
   // ── The first use ends the overlap even when that request is itself refused ───────────────────
   {
     const { old, fresh } = await lostAnswer();
@@ -175,32 +216,56 @@ try {
     assert.equal(tokens.size, 1, "one new token for all");
     assert.equal((await row(fp)).activation_token, [...tokens][0]);
   }
-  {
-    // Both requests are past the guard and wait on the phone's row before either renews the token.
-    const { fp, old } = await agedPhone();
+  /**
+   * Runs `requests` while a transaction holds the phone's row: all of them wait on it, then `change`
+   * (SQL in that transaction) commits and they go on. Returns their answers.
+   */
+  const whileRowIsHeld = async (fp, requests, change = async () => {}) => {
     const holder = new pg.Client({ connectionString: api.env.DATABASE_URL });
     await holder.connect();
-    let answers;
     try {
       await holder.query("BEGIN");
       await holder.query("SELECT 1 FROM machine_activations WHERE machine_fingerprint = $1 FOR UPDATE", [fp]);
-      const pending = Promise.all([refresh(old), refresh(old)]);
+      const pending = Promise.all(requests.map((send) => send()));
       let waiting = 0;
-      for (let i = 0; i < 100 && waiting < 2; i += 1) {
+      for (let i = 0; i < 100 && waiting < requests.length; i += 1) {
         await new Promise((r) => setTimeout(r, 50));
         const [locks] = await api.su(
           "SELECT COUNT(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'",
         );
         waiting = locks.n;
       }
-      assert.equal(waiting, 2, "both requests wait on the row");
+      assert.equal(waiting, requests.length, "every request waits on the row");
+      await change(holder);
       await holder.query("COMMIT");
-      answers = await pending;
+      return await pending;
     } finally {
       await holder.end();
     }
+  };
+  {
+    // Both requests are past the guard and wait on the phone's row before either renews the token.
+    const { fp, old } = await agedPhone();
+    const answers = await whileRowIsHeld(fp, [() => refresh(old), () => refresh(old)]);
     assert.deepEqual(answers.map((r) => r.status), [200, 200]);
     assert.equal(answers[0].json.activation_token, answers[1].json.activation_token, "no dead token is handed out");
+  }
+  {
+    // A request reads the row while its token is current and a former overlap is open, and waits to
+    // end that overlap; the token is renewed in between (same UPDATE as the policy refresh) and that
+    // answer is lost. The late request must end the former overlap only, not the renewal's own.
+    const { fp, fresh: current } = await lostAnswer();
+    const next = agedToken(fp, 0);
+    const [late] = await whileRowIsHeld(fp, [() => tenantStatus(current)], (holder) =>
+      holder.query(
+        "UPDATE machine_activations SET activation_token = $1, previous_token_sha256 = $2, policy_refresh_requested_at = NULL WHERE machine_fingerprint = $3",
+        [next, createHash("sha256").update(current).digest("hex"), fp],
+      ),
+    );
+    assert.equal(late.status, 200, late.text);
+    const retry = await refresh(current);
+    assert.equal(retry.status, 200, `the renewal's own overlap is kept: ${retry.text}`);
+    assert.equal(retry.json.activation_token, next);
   }
 
   // ── Another device ────────────────────────────────────────────────────────────────────────────
@@ -368,6 +433,45 @@ try {
       fp,
     ]);
     refused(await refresh(expired), 401, "invalid_token", "replaced, then expired");
+  }
+  {
+    // What enrolling again takes, with a token past its 30 days.
+    const { fp } = await agedPhone();
+    const expired = await age(fp, 30 * DAY + 60);
+    refused(await tryRedeem(300, fp), 409, "already_enrolled", "still active: the administrator removes it first");
+    await removePhone(fp);
+    refused(await sync(expired), 401, "invalid_token", "no final upload");
+    refused(await wipeConfirmed(expired), 401, "invalid_token", "no wipe confirmation");
+    refused(await tryRedeem(300, fp), 409, "wipe_pending", "after a normal removal");
+    const lostAfterwards = await api.call("POST", `/api/v1/mobile-devices/${(await row(fp)).id}/revoke`, desk, { ...actor, lost: true });
+    assert.deepEqual([lostAfterwards.status, lostAfterwards.json.revoked_now], [200, false], "too late to report it lost");
+    refused(await tryRedeem(300, fp), 409, "wipe_pending", "the removal is unchanged");
+    const removedHoursAgo = (h) =>
+      api.su("UPDATE machine_activations SET revoked_at = now() - make_interval(hours => $1) WHERE machine_fingerprint = $2", [h, fp]);
+    await removedHoursAgo(167);
+    refused(await tryRedeem(300, fp), 409, "wipe_pending", "inside the 168 hours");
+    await removedHoursAgo(169);
+    assert.equal((await tryRedeem(300, fp)).status, 200, "after the 168 hours");
+  }
+  {
+    const { fp } = await agedPhone();
+    await age(fp, 30 * DAY + 60);
+    await removePhone(fp, { ...actor, lost: true });
+    assert.equal((await tryRedeem(301, fp)).status, 200, "reported lost: enrolled again at once");
+  }
+  {
+    // The vendor's slot release, on a phone nobody removed, also leaves nothing to wait for.
+    const { fp } = await agedPhone();
+    await age(fp, 30 * DAY + 60);
+    const release = await api.call(
+      "POST",
+      `/api/v1/tenants/${tenant.id}/machines/${fp}/release`,
+      admin,
+      { reason: "integration release" },
+      { ...idem(), "X-Operator-Reason": "TOKEN-RENEWAL-TEST", "X-Step-Up-Token": await api.stepUpToken(admin, "machine_trust_change") },
+    );
+    assert.equal(release.status, 200, release.text);
+    assert.equal((await tryRedeem(302, fp)).status, 200, "released by the vendor: enrolled again at once");
   }
 
   // ── Desktops: unchanged ───────────────────────────────────────────────────────────────────────

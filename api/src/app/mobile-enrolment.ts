@@ -268,7 +268,7 @@ export function enrolmentSecretTenantScopeMiddleware(db: Database): Middleware {
 }
 
 /**
- * Appends an enrolment event to the vendor audit ledger. The ledger is written only in an
+ * Appends an enrolment (or phone token renewal) event to the vendor audit ledger. The ledger is written only in an
  * operator/system scope (migration 007), while enrolment requests run in their tenant's scope, so
  * the record is appended after the tenant transaction commits. The tenant rows keep the durable
  * trail of every step (mobile_enrolments: issued/cancelled/redeemed; machine_activations:

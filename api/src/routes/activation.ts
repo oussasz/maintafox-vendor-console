@@ -878,20 +878,23 @@ export function registerActivationRoutes(app: express.Express, ctx: ApiContext):
     const tokenAgeSeconds = Math.floor(Date.now() / 1000) - activation.tokenIssuedAt;
     const isPhone = activation.deviceClass === "mobile";
     const renewal = await db.tx(async (): Promise<
-      { ok: true; token: string; event: "rotated" | "reissued" | null; operatorRequested: boolean } | { ok: false }
+      | { ok: true; token: string; event: "rotated" | "reissued" | null; operatorRequested: boolean; activationId: string | null }
+      | { ok: false }
     > => {
       const stored = await db.get<{
+        id: string;
         activation_token: string;
         previous_token_sha256: string | null;
         policy_refresh_requested_at: string | null;
       }>(
-        `SELECT activation_token, previous_token_sha256, policy_refresh_requested_at FROM machine_activations
+        `SELECT id, activation_token, previous_token_sha256, policy_refresh_requested_at FROM machine_activations
          WHERE tenant_id = ? AND license_id = ? AND machine_fingerprint = ?${isPhone ? " FOR UPDATE" : ""}`,
         activation.tenantId,
         activation.licenseId,
         activation.machineFingerprint,
       );
       const operatorRequested = Boolean(stored?.policy_refresh_requested_at);
+      const activationId = stored?.id ?? null;
       if (isPhone && stored?.activation_token !== activation.token) {
         // Replaced already: by this phone's own renewal (answer lost, or a concurrent retry), or by
         // something that ended the overlap since the guard read the row (new token used, enrolment).
@@ -903,10 +906,10 @@ export function registerActivationRoutes(app: express.Express, ctx: ApiContext):
           activation.licenseId,
           activation.machineFingerprint,
         );
-        return { ok: true, token: stored.activation_token, event: "reissued", operatorRequested };
+        return { ok: true, token: stored.activation_token, event: "reissued", operatorRequested, activationId };
       }
       if (tokenAgeSeconds < DEVICE_TOKEN_ROTATE_AFTER_SECONDS && !operatorRequested) {
-        return { ok: true, token: activation.token, event: null, operatorRequested };
+        return { ok: true, token: activation.token, event: null, operatorRequested, activationId };
       }
       const token = signDeviceActivationToken(JWT_SECRET, {
         tenantId: activation.tenantId,
@@ -923,7 +926,7 @@ export function registerActivationRoutes(app: express.Express, ctx: ApiContext):
         activation.licenseId,
         activation.machineFingerprint,
       );
-      return { ok: true, token, event: "rotated", operatorRequested };
+      return { ok: true, token, event: "rotated", operatorRequested, activationId };
     });
     if (!renewal.ok) {
       structuredLog("activation_policy_refresh_failed", {
@@ -942,6 +945,19 @@ export function registerActivationRoutes(app: express.Express, ctx: ApiContext):
         machine_fingerprint: activation.machineFingerprint,
         previous_token_age_seconds: tokenAgeSeconds,
         operator_requested: renewal.operatorRequested,
+        request_ip: req.ip ?? null,
+      });
+    }
+    // A token given a second time: normally the phone's own retry, possibly someone else holding the
+    // replaced token. In the ledger with the request's address, like a replayed enrolment.
+    if (renewal.event === "reissued") {
+      await appendEnrolmentAudit(db, appendAuditRecord, {
+        action_code: "activation_token_reissued",
+        actor: `device:${activation.machineFingerprint}`,
+        tenantId: activation.tenantId,
+        licenseId: activation.licenseId,
+        machineFingerprint: activation.machineFingerprint,
+        payload: { activation_id: renewal.activationId, request_ip: req.ip ?? null },
       });
     }
     res.json({
