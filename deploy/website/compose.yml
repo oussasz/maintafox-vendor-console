@@ -1,0 +1,14 @@
+# Optional: the edge also serves the public website (maintafox.systems, www). Enable by appending
+# this file to COMPOSE_FILE in .env. Needs the `maintafox-web` network (created by the website's own
+# compose project) and the certificate lineage `maintafox.systems` (README.md here).
+services:
+  edge:
+    volumes:
+      - ./deploy/website/nginx-website.conf:/etc/nginx/conf.d/website.conf:ro
+    networks:
+      - default
+      - maintafox-web
+
+networks:
+  maintafox-web:
+    external: true
